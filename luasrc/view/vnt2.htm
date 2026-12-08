@@ -156,13 +156,13 @@ end
 			<button type="submit" name="op" value="install" class="cbi-button cbi-button-apply">上传并安装</button>
 		</form>
 		<hr />
-		<p>若路由器能直接访问下载地址，也可填 URL 自行下载，安装到上面所选版本（需固件带 curl 或 wget，https 还需证书包）：</p>
-		<form method="post" action="<%=post_form('download')%>">
-			<% if has_csrf then %><%+csrftoken%><% end %>
-			<input type="hidden" name="prog" value="<%=prog%>" />
-			<input type="text" name="url" style="width:70%" placeholder="https://.../vnt2_web_mini" />
-			<button type="submit" class="cbi-button cbi-button-action">下载并安装</button>
-		</form>
+		<p>程序文件下载地址：<a href="https://github.com/vnt-dev/vnt/releases" target="_blank">https://github.com/vnt-dev/vnt/releases</a></p>
+		<p>提示：</p>
+		<ul>
+			<li>该页面按版本分别列出各 CPU 架构的打包文件，请点进具体版本，下载与上面架构（<code><%=arch%></code>）匹配的那一个。</li>
+			<li>路由器一般无法直接访问 GitHub，建议在电脑上下载好后，再用上面的「上传并安装」装进来。</li>
+			<li>完整版文件名含 <b>vnt2_web</b>，精简版含 <b>vnt2_web_mini</b>（占用更小）；上传时在版本下拉框里选对应的一项。</li>
+		</ul>
 	</div>
 </div>
 

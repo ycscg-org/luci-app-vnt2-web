@@ -26,14 +26,14 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vnt2-web
-PKG_VERSION:=1.2.6
+PKG_VERSION:=1.2.7
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=you
 PKG_LICENSE:=Apache-2.0
 
 LUCI_TITLE:=LuCI app for VNT2 web client (upload & control)
-LUCI_DESCRIPTION:=在 LuCI 中启停并管理自带网页后台的 vnt2_web（完整版）与 vnt2_web_mini（精简版）：页面可选择版本、上传或下载替换与路由器架构匹配的程序文件、切换当前使用的版本，并给出带固定令牌的网页后台入口。
+LUCI_DESCRIPTION:=在 LuCI 中启停并管理自带网页后台的 vnt2_web（完整版）与 vnt2_web_mini（精简版）：页面可选择版本、上传替换与路由器架构匹配的程序文件、切换当前使用的版本，并给出带固定令牌的网页后台入口。
 LUCI_DEPENDS:=+luci-base +socat
 LUCI_PKGARCH:=all
 

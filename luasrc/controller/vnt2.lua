@@ -4,7 +4,6 @@
 --   /admin/services/vnt2            页面：状态 + 版本选择/上传 + 启停 + 后台入口
 --   /admin/services/vnt2/ctrl       启停 / 开机自启 动作
 --   /admin/services/vnt2/upload     浏览器上传 / 切换 vnt2_web | vnt2_web_mini
---   /admin/services/vnt2/download   从 URL 下载安装
 --
 module("luci.controller.vnt2", package.seeall)
 
@@ -45,7 +44,6 @@ function index()
 	entry({"admin", "services", "vnt2", "ctrl"},     call("action_ctrl"))
 	entry({"admin", "services", "vnt2", "upload"},   call("action_upload"))
 	entry({"admin", "services", "vnt2", "switch"},   call("action_switch"))
-	entry({"admin", "services", "vnt2", "download"}, call("action_download"))
 end
 
 local function back(msg)
@@ -184,42 +182,3 @@ function action_upload()
 	end
 end
 
-function action_download()
-	local url  = http.formvalue("url")  or ""
-	local prog = http.formvalue("prog") or ""
-	if not valid_prog(prog) then prog = current_prog() end
-
-	if not url:match("^https?://") then
-		back("请填写以 http:// 或 https:// 开头的完整下载地址")
-		return
-	end
-	-- 只允许常规 URL 字符，避免把地址拼进 shell 时被注入
-	if not url:match("^https?://[%w%-%._~:/?%%#=&+@]+$") then
-		back("下载地址包含非法字符，已拒绝")
-		return
-	end
-
-	fs.remove(TMP_UP)
-
-	local dl
-	if fs.access("/usr/bin/curl") then
-		dl = string.format("curl -fLk -o '%s' '%s' >/dev/null 2>&1", TMP_UP, url)
-	else
-		dl = string.format("wget -O '%s' '%s' >/dev/null 2>&1", TMP_UP, url)
-	end
-
-	local rc = sys.call(dl)
-	if rc ~= 0 or not fs.access(TMP_UP) then
-		back("下载失败，请检查地址与网络；也可在本机下载后改用上面的上传功能")
-		return
-	end
-
-	local ok, msg = install_bin(prog)
-	if ok then
-		set_prog(prog)
-		sys.call(INIT .. " restart >/dev/null 2>&1")
-		back("下载并安装成功，已重启服务")
-	else
-		back(msg)
-	end
-end

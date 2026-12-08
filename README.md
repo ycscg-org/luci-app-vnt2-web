@@ -37,7 +37,7 @@ make package/luci-app-vnt2-web/compile V=s
 
 ## 使用
 
-1. 到 vnt2 官方 Releases 下载与路由器架构匹配的 vnt2_web 程序（`uname -m` 查看架构）。
+1. 到 vnt2 官方 Releases（<https://github.com/vnt-dev/vnt/releases>）下载与路由器架构匹配的 vnt2_web 程序（`uname -m` 查看架构）。该页面按版本列出各架构的打包文件，需点进具体版本选择，路由器通常无法直接访问，建议在电脑上下载后再上传。
 2. 进入 **服务 → VNT2 Client**，在「程序版本与上传」里选好版本，选择文件后点「上传并安装」。
 3. 点「启动」，再点页面上的后台入口链接，浏览器会自动带 token 登录 vnt2_web 后台。
 4. 在后台里添加组网配置，启动组网。
