@@ -1,0 +1,8 @@
+config vnt2 'main'
+	option enabled '1'
+	# 使用哪个程序：vnt2_web（完整版）或 vnt2_web_mini（精简版）
+	option prog 'vnt2_web'
+	# 程序本体监听的端口（默认只绑 127.0.0.1）
+	option web_port '19099'
+	# 供局域网访问的转发端口（socat 从 0.0.0.0 转发到上面的本机端口）
+	option fwd_port '19098'

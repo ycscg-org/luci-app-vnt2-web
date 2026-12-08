@@ -1,0 +1,64 @@
+#
+# luci-app-vnt2-web —— LuCI 应用包（走 luci.mk 原方式）
+#
+#   目录约定（由 luci.mk 自动安装）：
+#     luasrc/  ->  /usr/lib/lua/luci/
+#     root/    ->  /
+#
+#   包内只有 Lua 控制器、页面、init 脚本和 UCI 配置，不编译任何二进制，
+#   因而与架构无关（LUCI_PKGARCH = all）。
+#
+#   依赖通过 LUCI_DEPENDS 声明：
+#     +luci-base  —— LuCI 运行时
+#     +socat      —— 本机端口转发，局域网访问网页后台所需
+#   装机时由 opkg 自动把这些依赖一起装上，使用者无需再手动 opkg install socat。
+#
+#   编译前请确认 luci feed 已就绪（提供 luci.mk 与 luci-base）：
+#     ./scripts/feeds update luci packages
+#     ./scripts/feeds install -a -p luci
+#
+#   用法：把本目录放到 SDK 的 package/ 下，然后：
+#     make package/luci-app-vnt2-web/compile V=s
+#
+#   注意：luci.mk 会带出 +luci-base 依赖，构建时可能连带编译 luci-base / lucihttp，
+#   而 lucihttp 需要 lua.h 与 ucode 头文件（来自 base feed），首次编译前需先补进 SDK。
+#
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=luci-app-vnt2-web
+PKG_VERSION:=1.2.6
+PKG_RELEASE:=1
+
+PKG_MAINTAINER:=you
+PKG_LICENSE:=Apache-2.0
+
+LUCI_TITLE:=LuCI app for VNT2 web client (upload & control)
+LUCI_DESCRIPTION:=在 LuCI 中启停并管理自带网页后台的 vnt2_web（完整版）与 vnt2_web_mini（精简版）：页面可选择版本、上传或下载替换与路由器架构匹配的程序文件、切换当前使用的版本，并给出带固定令牌的网页后台入口。
+LUCI_DEPENDS:=+luci-base +socat
+LUCI_PKGARCH:=all
+
+# ---------------------------------------------------------------------------
+# 覆盖 luci.mk 自动生成的安装后钩子（postinst）。
+#
+#   luci.mk 会给每个 LuCI 应用包注入一段默认 postinst，内容为：
+#       [ -n "${IPKG_INSTROOT}" ] || { rm -f /tmp/luci-indexcache.*; ... }
+#   它不带 shebang。个别固件（部分 QSDK / 定制版）的包管理器以此执行时无法
+#   识别，会在安装/升级结尾打印 "Command failed: Not found"；该钩子本身只做
+#   清缓存与通知 rpcd，失败不影响包内容和程序运行。
+#
+#   这里显式定义同名变量，覆盖上面的默认版本：带 shebang、逐步容错，作用相同。
+# ---------------------------------------------------------------------------
+define Package/luci-app-vnt2-web/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+rm -f /tmp/luci-indexcache.* 2>/dev/null
+rm -rf /tmp/luci-modulecache 2>/dev/null
+if command -v killall >/dev/null 2>&1; then
+	killall -HUP rpcd 2>/dev/null
+fi
+exit 0
+endef
+
+include $(TOPDIR)/feeds/luci/luci.mk
+
+# call BuildPackage - OpenWrt buildroot signature
