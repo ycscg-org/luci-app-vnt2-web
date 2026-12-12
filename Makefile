@@ -27,7 +27,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vnt2-web
-PKG_VERSION:=1.2.9
+PKG_VERSION:=1.2.11
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=you

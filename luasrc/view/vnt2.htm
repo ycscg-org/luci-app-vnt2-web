@@ -126,13 +126,49 @@ local fw_v2l    = uciget("fw_vnt_to_lan", "1")
 local fw_l2v    = uciget("fw_lan_to_vnt", "1")
 local fw_v2w    = uciget("fw_vnt_to_wan", "0")
 local fw_w2v    = uciget("fw_wan_to_vnt", "0")
-local fw_dev    = uciget("fw_device", "vnt+")
+-- 设备选择器单独读取：uciget() 会删掉全部空白，而这一项的值里含空格
+-- （"vnt+ tun+ tap+"，多个前缀用一个空格分隔），直接用它会导致读回来的
+-- 值与下拉框的候选值对不上，所以这里只去掉首尾空白、保留内部空格。
+local fw_dev = (sys.exec("uci -q get vnt2.main.fw_device 2>/dev/null") or ""):gsub("^%s+", ""):gsub("%s+$", "")
+if fw_dev == "" then fw_dev = "vnt+ tun+ tap+" end
 
--- 区域是否已建立、绑定了哪些设备，以及路由器上实际存在的 vnt 网卡
+-- 区域是否已建立、绑定了哪些设备，以及路由器上的全部网络接口
 local zone_name = (sys.exec("uci -q get firewall.vnt2webzone.name 2>/dev/null") or ""):gsub("\n", "")
 local zone_dev  = (sys.exec("uci -q get firewall.vnt2webzone.device 2>/dev/null") or ""):gsub("\n", " ")
-local vnt_devs  = (sys.exec("ls /sys/class/net 2>/dev/null | grep '^vnt' | tr '\\n' ' '") or ""):gsub("\n", " ")
 local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or ""):gsub("\n", " ")
+
+-- 候选虚拟网卡（供下面的设备选择器列成下拉列表）：判据与 firewall.sh 里的
+-- detect_vnt_devices 保持一致 ——
+--   1) 名字以 vnt 开头（vnt 的默认网卡名 vnt-tun 属这一类）；
+--   2) /sys/class/net/<if>/tun_flags 存在：这是 tun / tap 驱动特有的属性，
+--      内核默认名 tun0 / tap0 都命中，而 bridge / eth / vlan / WireGuard
+--      都没有，不会误纳其它接口。
+-- 列表为空说明节点还没启动、网卡尚未出现，此时只能按前缀匹配。
+local vdev_list = {}
+do
+	local seen = {}
+	local out = sys.exec([[for p in /sys/class/net/*; do [ -e "$p/tun_flags" ] && echo "${p##*/}"; done 2>/dev/null; ls /sys/class/net 2>/dev/null | grep '^vnt']]) or ""
+	for name in out:gmatch("%S+") do
+		if not seen[name] then
+			seen[name] = true
+			vdev_list[#vdev_list + 1] = name
+		end
+	end
+	table.sort(vdev_list)
+end
+
+-- 下拉框的默认选中项：优先用已保存的值；若仍是出厂的通配默认值、而实测只
+-- 存在一张候选网卡，就默认选中它（一眼就能对上号）；存在多张时由用户自己挑。
+local fw_dev_sel = fw_dev
+if fw_dev_sel == "" or fw_dev_sel == "vnt+ tun+ tap+" then
+	if #vdev_list == 1 then fw_dev_sel = vdev_list[1] end
+end
+
+-- 保存值是否已在列表里；不在就追加一项显示它，免得 select 悄悄把值改掉
+local dev_sel_known = (fw_dev_sel == "vnt+ tun+ tap+")
+for _, n in ipairs(vdev_list) do
+	if fw_dev_sel == n then dev_sel_known = true end
+end
 %>
 
 <style type="text/css">
@@ -156,7 +192,7 @@ local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or 
 	<h3>当前状态</h3>
 	<div class="cbi-section-node">
 		<ul>
-			<li>插件版本：<code><%= (appver ~= "" and appver) or "读取失败" %></code>（以这个为准，1.2.9 才是本次修复过的版本）</li>
+			<li>插件版本：<code><%= (appver ~= "" and appver) or "读取失败" %></code></li>
 			<li>路由器架构（DISTRIB_ARCH）：<code><%=arch%></code></li>
 			<li>运行状态：<span class="<%= running_prog and "vnt2-ok" or "vnt2-warn" %>"><%= running_prog and (running_prog .. " 已启动") or "未运行" %></span>
 				<form method="post" action="<%=post_form('switch')%>" style="display:inline; margin-left:10px;">
@@ -202,7 +238,6 @@ local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or 
 		<ul>
 			<li>防火墙区域：<span class="<%= (zone_name ~= "" and zone_name ~= nil) and "vnt2-ok" or "vnt2-warn" %>"><%= (zone_name ~= "" and zone_name) or "未建立" %></span></li>
 			<li>区域绑定的设备：<code><%= (zone_dev ~= "" and zone_dev) or "（无）" %></code></li>
-			<li>其中以 vnt 开头（会被上面的 <code>vnt+</code> 匹配）：<code><%= (vnt_devs ~= "" and vnt_devs) or "暂无" %></code></li>
 			<li>路由器上的全部网络接口（供对照）：<code><%=all_ifaces%></code></li>
 		</ul>
 		<form method="post" action="<%=post_form('fw')%>">
@@ -214,13 +249,22 @@ local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or 
 				<label><input type="checkbox" name="fw_vnt_to_wan" value="1"<% if fw_v2w == "1" then %> checked="checked"<% end %> /> VNT2 → WAN（让对端借本路由上网，默认不开）</label><br />
 				<label><input type="checkbox" name="fw_wan_to_vnt" value="1"<% if fw_w2v == "1" then %> checked="checked"<% end %> /> WAN → VNT2（默认不开）</label>
 			</p>
-			<p>虚拟网卡名（设备选择器）：<input type="text" name="fw_device" value="<%=fw_dev%>" size="14" />
-				<span class="cbf-description">通配要写成「前缀+」，例如 <code>vnt+</code> 匹配所有以 vnt 开头的接口；写成 <code>vnt*</code> 是无效的。若上面「以 vnt 开头」那一行显示的名字不是 vnt 开头，把它改成那个实际名字。</span>
+			<p>虚拟网卡（设备选择器）：
+				<select name="fw_device">
+					<option value="vnt+ tun+ tap+"<% if fw_dev_sel == "vnt+ tun+ tap+" then %> selected="selected"<% end %>>自动：匹配所有虚拟网卡（vnt+ / tun+ / tap+）</option>
+					<% for _, n in ipairs(vdev_list) do %>
+					<option value="<%=n%>"<% if fw_dev_sel == n then %> selected="selected"<% end %>><%=n%>（只匹配这一张网卡）</option>
+					<% end %>
+					<% if not dev_sel_known then %>
+					<option value="<%=fw_dev_sel%>" selected="selected"><%=fw_dev_sel%>（当前保存的配置）</option>
+					<% end %>
+				</select>
+				<span class="cbf-description">「自动」按前缀匹配，以后新建的虚拟网卡也会一并纳入；也可以只指定上面列出的某一张。列表里没有你要的名字，说明节点还没启动、网卡尚未出现，先在网页后台把配置建好并启动服务。</span>
 			</p>
 			<button type="submit" name="act" value="apply" class="cbi-button cbi-button-apply">保存并应用</button>
 			<button type="submit" name="act" value="clear" class="cbi-button cbi-button-reset">清除规则</button>
 		</form>
-		<p class="cbf-description">保存后会重载防火墙，已建立的连接可能短瞬中断。规则只写在 <code>/etc/config/firewall</code> 里（区域 <code>VNT2</code> 加四条转发），不改动其它插件的区域。用 SSH 排查时可执行 <code>/usr/libexec/vnt2web/firewall.sh status</code>。</p>
+		<p class="cbf-description">保存后会重载防火墙，已建立的连接可能短瞬中断。</p>
 	</div>
 </div>
 
@@ -239,12 +283,8 @@ local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or 
 		</form>
 		<hr />
 		<p>程序文件下载地址：<a href="https://github.com/vnt-dev/vnt/releases" target="_blank">https://github.com/vnt-dev/vnt/releases</a></p>
-		<p>提示：</p>
-		<ul>
-			<li>该页面按版本分别列出各 CPU 架构的打包文件，请点进具体版本，下载与上面架构（<code><%=arch%></code>）匹配的那一个。</li>
-			<li>路由器一般无法直接访问 GitHub，建议在电脑上下载好后，再用上面的「上传并安装」装进来。</li>
-			<li>完整版文件名含 <b>vnt2_web</b>，精简版含 <b>vnt2_web_mini</b>（占用更小）；上传时在版本下拉框里选对应的一项。整包 zip 两个程序都在里面，按下拉框选的版本自动取用。</li>
-		</ul>
+		<p>提示：该页面按版本分别列出各 CPU 架构的打包文件，请点进具体版本，下载与上面架构（<code><%=arch%></code>）匹配的那一个。</p>
+		<p>本插件仓库地址：<a href="https://github.com/ycscg-org/luci-app-vnt2-web" target="_blank">https://github.com/ycscg-org/luci-app-vnt2-web</a></p>
 	</div>
 </div>
 
