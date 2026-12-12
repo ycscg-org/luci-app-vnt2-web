@@ -4,6 +4,7 @@
 local fs   = require "nixio.fs"
 local sys  = require "luci.sys"
 local disp = require "luci.dispatcher"
+local http = require "luci.http"
 
 -- 允许管理的程序名白名单
 local PROGS = { "vnt2_web", "vnt2_web_mini" }
@@ -15,8 +16,15 @@ local LABEL = {
 	vnt2_web_mini = "vnt2_web_mini（精简版）",
 }
 
+-- 读 UCI 里的选项，缺项时用给定默认值（页面新增的选项在旧配置里可能不存在）
+local function uciget(key, def)
+	local v = (sys.exec("uci -q get vnt2.main." .. key .. " 2>/dev/null") or ""):gsub("%s", "")
+	if v == "" then v = def end
+	return v
+end
+
 -- 当前选中的程序（读 UCI，缺失或非法时回落默认）
-local prog = (sys.exec("uci -q get vnt2.main.prog 2>/dev/null") or ""):gsub("%s", "")
+local prog = uciget("prog", DEFAULT_PROG)
 local okprog = false
 for _, p in ipairs(PROGS) do
 	if prog == p then okprog = true end
@@ -46,6 +54,26 @@ end
 --               出现本模式串；不加锚定就会被 pgrep -f 连同它自己一起匹配，于是不论服务
 --               是否在跑都判定为“运行中”，这正是“停止”后页面不刷新为“未运行”的根因；
 --   末尾空格 —— 避免 vnt2_web 把正在运行的 vnt2_web_mini 也匹配进来
+-- 插件自身版本：从 opkg 的已安装记录里取，用来一眼确认覆盖安装是否真的装上了新版
+local appver = ""
+do
+	local fh = io.open("/usr/lib/opkg/status")
+	if fh then
+		local cur = false
+		for line in fh:lines() do
+			if line == "Package: luci-app-vnt2-web" then
+				cur = true
+			elseif line == "" then
+				cur = false
+			elseif cur then
+				local v = line:match("^Version:%s*(.-)%s*$")
+				if v and v ~= "" then appver = v end
+			end
+		end
+		fh:close()
+	end
+end
+
 local running_prog = nil
 for _, p in ipairs(PROGS) do
 	if sys.call("pgrep -f '^/usr/bin/" .. p .. " ' >/dev/null 2>&1") == 0 then
@@ -64,8 +92,13 @@ end
 -- 开机自启（procd 会在 /etc/rc.d 建立 S 开头的软链）
 local enabled = fs.access("/etc/rc.d/S99vnt2")
 
--- 架构
-local arch = (sys.exec("uname -m 2>/dev/null") or ""):gsub("\n", "")
+-- 架构：取固件自报的 DISTRIB_ARCH（形如 mipsel_24kc）。
+-- 不用 uname -m 作首选：MIPS 设备上它只回一个 mips（缺端序那一段），
+-- 照它去官网挑包会挑成同名但端序不对的文件，装上去跑不起来。
+local arch = (fs.readfile("/etc/openwrt_release") or ""):match("DISTRIB_ARCH='([^']*)'") or ""
+if arch == "" then
+	arch = (sys.exec("uname -m 2>/dev/null") or ""):gsub("\n", "")
+end
 
 -- 局域网 IP
 local lanip = (sys.exec("uci -q get network.lan.ipaddr 2>/dev/null") or ""):gsub("\n", "")
@@ -74,12 +107,11 @@ if lanip == "" then
 end
 
 -- 局域网访问端口
-local port = (sys.exec("uci -q get vnt2.main.fwd_port 2>/dev/null") or ""):gsub("\n", "")
-if port == "" then port = "19098" end
+local port = uciget("fwd_port", "19098")
 
 local url = "http://" .. lanip .. ":" .. port .. "/?token=" .. token
 
-local msg = luci.http.formvalue("msg") or ""
+local msg = http.formvalue("msg") or ""
 
 -- 新版 LuCI 的 POST 表单必须带 CSRF token；固件自带 csrftoken 视图时才注入
 local has_csrf = fs.access("/usr/lib/lua/luci/view/csrftoken.html")
@@ -87,11 +119,26 @@ local has_csrf = fs.access("/usr/lib/lua/luci/view/csrftoken.html")
 local function post_form(action)
 	return disp.build_url("admin", "services", "vnt2", action)
 end
+
+-- 防火墙放行的开关与现状
+local fw_manage = uciget("fw_manage", "1")
+local fw_v2l    = uciget("fw_vnt_to_lan", "1")
+local fw_l2v    = uciget("fw_lan_to_vnt", "1")
+local fw_v2w    = uciget("fw_vnt_to_wan", "0")
+local fw_w2v    = uciget("fw_wan_to_vnt", "0")
+local fw_dev    = uciget("fw_device", "vnt+")
+
+-- 区域是否已建立、绑定了哪些设备，以及路由器上实际存在的 vnt 网卡
+local zone_name = (sys.exec("uci -q get firewall.vnt2webzone.name 2>/dev/null") or ""):gsub("\n", "")
+local zone_dev  = (sys.exec("uci -q get firewall.vnt2webzone.device 2>/dev/null") or ""):gsub("\n", " ")
+local vnt_devs  = (sys.exec("ls /sys/class/net 2>/dev/null | grep '^vnt' | tr '\\n' ' '") or ""):gsub("\n", " ")
+local all_ifaces = (sys.exec("ls /sys/class/net 2>/dev/null | tr '\\n' ' '") or ""):gsub("\n", " ")
 %>
 
 <style type="text/css">
 	.vnt2-ok   { color: #008800; font-weight: bold; }
 	.vnt2-warn { color: #d1a300; font-weight: bold; }
+	.vnt2-fw   { margin-left: 1.2em; }
 </style>
 
 <h2 name="content">VNT2 网页版客户端</h2>
@@ -109,7 +156,8 @@ end
 	<h3>当前状态</h3>
 	<div class="cbi-section-node">
 		<ul>
-			<li>路由器架构（uname -m）：<code><%=arch%></code></li>
+			<li>插件版本：<code><%= (appver ~= "" and appver) or "读取失败" %></code>（以这个为准，1.2.9 才是本次修复过的版本）</li>
+			<li>路由器架构（DISTRIB_ARCH）：<code><%=arch%></code></li>
 			<li>运行状态：<span class="<%= running_prog and "vnt2-ok" or "vnt2-warn" %>"><%= running_prog and (running_prog .. " 已启动") or "未运行" %></span>
 				<form method="post" action="<%=post_form('switch')%>" style="display:inline; margin-left:10px;">
 					<% if has_csrf then %><%+csrftoken%><% end %>
@@ -122,7 +170,12 @@ end
 				</form>
 			</li>
 			<li>开机自启：<span class="<%= enabled and "vnt2-ok" or "vnt2-warn" %>"><%= enabled and "已开启" or "未开启" %></span></li>
-			<li>固定 token：<code><%= (token ~= "" and token) or "（启动后自动生成）" %></code></li>
+			<li>固定 token：<code><%= (token ~= "" and token) or "（启动后自动生成）" %></code>
+				<form method="post" action="<%=post_form('token')%>" style="display:inline; margin-left:10px;">
+					<% if has_csrf then %><%+csrftoken%><% end %>
+					<button type="submit" name="act" value="token" class="cbi-button cbi-button-action" onclick="return confirm('更换令牌会重启服务，旧的后台链接随即失效。确定更换吗？');">更换令牌</button>
+				</form>
+			</li>
 			<li>网页后台入口：<br /><a href="<%=url%>" target="_blank"><%=url%></a></li>
 		</ul>
 	</div>
@@ -143,9 +196,38 @@ end
 </div>
 
 <div class="cbi-section">
+	<h3>防火墙放行（访问本路由的子网）</h3>
+	<div class="cbi-section-node">
+		<p>如果对端能看到虚拟 IP、却访问不了本路由器 LAN 里的设备，问题就在这里：OpenWrt 是<b>按区域放行转发</b>的，虚拟网卡不属于任何区域时，从隧道进来的流量命中不到任何来源区域的转发链，会被默认策略丢掉。打开下面的开关并保存，插件会为虚拟网卡建立一个独立区域（名字 <b>VNT2</b>）并放行它与 LAN 之间的转发。</p>
+		<ul>
+			<li>防火墙区域：<span class="<%= (zone_name ~= "" and zone_name ~= nil) and "vnt2-ok" or "vnt2-warn" %>"><%= (zone_name ~= "" and zone_name) or "未建立" %></span></li>
+			<li>区域绑定的设备：<code><%= (zone_dev ~= "" and zone_dev) or "（无）" %></code></li>
+			<li>其中以 vnt 开头（会被上面的 <code>vnt+</code> 匹配）：<code><%= (vnt_devs ~= "" and vnt_devs) or "暂无" %></code></li>
+			<li>路由器上的全部网络接口（供对照）：<code><%=all_ifaces%></code></li>
+		</ul>
+		<form method="post" action="<%=post_form('fw')%>">
+			<% if has_csrf then %><%+csrftoken%><% end %>
+			<p><label><input type="checkbox" name="fw_manage" value="1"<% if fw_manage == "1" then %> checked="checked"<% end %> /> 启用自动放行（开启服务时自动补上区域与规则）</label></p>
+			<p class="vnt2-fw">
+				<label><input type="checkbox" name="fw_vnt_to_lan" value="1"<% if fw_v2l == "1" then %> checked="checked"<% end %> /> VNT2 → LAN（对端访问本路由的子网，这一条是关键）</label><br />
+				<label><input type="checkbox" name="fw_lan_to_vnt" value="1"<% if fw_l2v == "1" then %> checked="checked"<% end %> /> LAN → VNT2（子网里的设备主动访问对端）</label><br />
+				<label><input type="checkbox" name="fw_vnt_to_wan" value="1"<% if fw_v2w == "1" then %> checked="checked"<% end %> /> VNT2 → WAN（让对端借本路由上网，默认不开）</label><br />
+				<label><input type="checkbox" name="fw_wan_to_vnt" value="1"<% if fw_w2v == "1" then %> checked="checked"<% end %> /> WAN → VNT2（默认不开）</label>
+			</p>
+			<p>虚拟网卡名（设备选择器）：<input type="text" name="fw_device" value="<%=fw_dev%>" size="14" />
+				<span class="cbf-description">通配要写成「前缀+」，例如 <code>vnt+</code> 匹配所有以 vnt 开头的接口；写成 <code>vnt*</code> 是无效的。若上面「以 vnt 开头」那一行显示的名字不是 vnt 开头，把它改成那个实际名字。</span>
+			</p>
+			<button type="submit" name="act" value="apply" class="cbi-button cbi-button-apply">保存并应用</button>
+			<button type="submit" name="act" value="clear" class="cbi-button cbi-button-reset">清除规则</button>
+		</form>
+		<p class="cbf-description">保存后会重载防火墙，已建立的连接可能短瞬中断。规则只写在 <code>/etc/config/firewall</code> 里（区域 <code>VNT2</code> 加四条转发），不改动其它插件的区域。用 SSH 排查时可执行 <code>/usr/libexec/vnt2web/firewall.sh status</code>。</p>
+	</div>
+</div>
+
+<div class="cbi-section">
 	<h3>程序版本与上传</h3>
 	<div class="cbi-section-node">
-		<p>支持两个自带网页后台的程序：<b>vnt2_web</b>（完整版）与 <b>vnt2_web_mini</b>（精简版，取消不常用功能、占用更小，适合闪存紧张的设备）。到 VNT 官方 Releases 下载与上面架构（<code><%=arch%></code>）匹配的对应文件，选好版本后上传即可。切换当前使用的版本，请点上方“运行状态”右侧的“切换到…”按钮；若另一个版本的程序文件不存在，该按钮为灰色不可点。</p>
+		<p>支持两个自带网页后台的程序：<b>vnt2_web</b>（完整版）与 <b>vnt2_web_mini</b>（精简版，取消不常用功能、占用更小，适合闪存紧张的设备）。上传时既可以给单个程序文件，也可以直接把上游按架构发行的<b>整包 zip</b> 丢进来：插件在设备端认文件头，只从包里取出你要的那一个程序装好，其余成员不落盘。到 VNT 官方 Releases 下载与上面架构（<code><%=arch%></code>）匹配的文件即可。切换当前使用的版本，请点上方“运行状态”右侧的“切换到…”按钮；若另一个版本的程序文件不存在，该按钮为灰色不可点。</p>
 		<form method="post" action="<%=post_form('upload')%>" enctype="multipart/form-data">
 			<% if has_csrf then %><%+csrftoken%><% end %>
 			<select name="prog">
@@ -153,7 +235,7 @@ end
 				<option value="vnt2_web_mini"<% if prog == "vnt2_web_mini" then %> selected="selected"<% end %>>vnt2_web_mini（精简版）</option>
 			</select>
 			<input type="file" name="binary" size="40" />
-			<button type="submit" name="op" value="install" class="cbi-button cbi-button-apply">上传并安装</button>
+			<button type="submit" class="cbi-button cbi-button-apply">上传并安装</button>
 		</form>
 		<hr />
 		<p>程序文件下载地址：<a href="https://github.com/vnt-dev/vnt/releases" target="_blank">https://github.com/vnt-dev/vnt/releases</a></p>
@@ -161,7 +243,7 @@ end
 		<ul>
 			<li>该页面按版本分别列出各 CPU 架构的打包文件，请点进具体版本，下载与上面架构（<code><%=arch%></code>）匹配的那一个。</li>
 			<li>路由器一般无法直接访问 GitHub，建议在电脑上下载好后，再用上面的「上传并安装」装进来。</li>
-			<li>完整版文件名含 <b>vnt2_web</b>，精简版含 <b>vnt2_web_mini</b>（占用更小）；上传时在版本下拉框里选对应的一项。</li>
+			<li>完整版文件名含 <b>vnt2_web</b>，精简版含 <b>vnt2_web_mini</b>（占用更小）；上传时在版本下拉框里选对应的一项。整包 zip 两个程序都在里面，按下拉框选的版本自动取用。</li>
 		</ul>
 	</div>
 </div>

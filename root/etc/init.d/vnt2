@@ -6,6 +6,7 @@ USE_PROCD=1
 
 CONF_DIR=/etc/vnt2
 TOKEN_FILE=/etc/vnt2/token
+FW_SCRIPT=/usr/libexec/vnt2web/firewall.sh
 
 # 支持两个自带网页后台的程序，用哪个由 /etc/config/vnt2 的 prog 选项决定：
 #   vnt2_web       —— 完整版
@@ -56,9 +57,11 @@ start_service() {
 	mkdir -p "$CONF_DIR"
 
 	# 第一次启动时生成一个固定的 token 并保存下来；
-	# 之后每次都复用同一个 token，于是 LuCI 无需去日志里抓 token
+	# 之后每次都复用同一个 token，于是 LuCI 无需去日志里抓 token。
+	# 取 256 字节随机源再筛出 24 个字母数字：源太短时筛不够 24 个，
+	# 会得到一个偏短的 token，链接会因此被程序拒绝。
 	if [ ! -s "$TOKEN_FILE" ]; then
-		head -c 64 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 24 > "$TOKEN_FILE"
+		head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 24 > "$TOKEN_FILE"
 		chmod 600 "$TOKEN_FILE"
 	fi
 	TOKEN="$(cat "$TOKEN_FILE")"
@@ -88,6 +91,13 @@ start_service() {
 		procd_set_param command socat "TCP-LISTEN:${FWD_PORT},fork,reuseaddr,bind=0.0.0.0" "TCP:127.0.0.1:${WEB_PORT}"
 		procd_set_param respawn
 		procd_close_instance
+	fi
+
+	# 防火墙放行：每次启动都把虚拟网卡的区域与转发规则补上，
+	# 保证"重装固件 / 手动清过防火墙 / 刚升级插件"之后子网依然能访问。
+	# 放后台执行：它会重载防火墙，不该拖住服务本身的启动。
+	if [ -x "$FW_SCRIPT" ] && [ "$(uci -q get vnt2.main.fw_manage)" != "0" ]; then
+		( "$FW_SCRIPT" apply >/tmp/vnt2.firewall.log 2>&1 & ) 2>/dev/null
 	fi
 }
 

@@ -11,7 +11,8 @@
 #   依赖通过 LUCI_DEPENDS 声明：
 #     +luci-base  —— LuCI 运行时
 #     +socat      —— 本机端口转发，局域网访问网页后台所需
-#   装机时由 opkg 自动把这些依赖一起装上，使用者无需再手动 opkg install socat。
+#     +unzip      —— 上传上游整包 zip 时，在设备端自动提取所需的程序文件
+#   装机时由 opkg 自动把这些依赖一起装上，使用者无需再手动 opkg install。
 #
 #   编译前请确认 luci feed 已就绪（提供 luci.mk 与 luci-base）：
 #     ./scripts/feeds update luci packages
@@ -26,16 +27,27 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vnt2-web
-PKG_VERSION:=1.2.7
+PKG_VERSION:=1.2.9
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=you
 PKG_LICENSE:=Apache-2.0
 
 LUCI_TITLE:=LuCI app for VNT2 web client (upload & control)
-LUCI_DESCRIPTION:=在 LuCI 中启停并管理自带网页后台的 vnt2_web（完整版）与 vnt2_web_mini（精简版）：页面可选择版本、上传替换与路由器架构匹配的程序文件、切换当前使用的版本，并给出带固定令牌的网页后台入口。
-LUCI_DEPENDS:=+luci-base +socat
+LUCI_DESCRIPTION:=在 LuCI 中启停并管理自带网页后台的 vnt2_web（完整版）与 vnt2_web_mini（精简版）：可选择版本、上传单个程序文件或上游整包 zip 由设备端自动提取、切换当前使用的版本、启停服务并设置开机自启，给出带固定令牌的网页后台入口（可一键更换令牌），并为虚拟网卡建立独立防火墙区域、放行它与局域网的转发，让组网后的其它节点能访问本路由器的子网。
+LUCI_DEPENDS:=+luci-base +socat +unzip
 LUCI_PKGARCH:=all
+
+# ---------------------------------------------------------------------------
+# 把 /etc/config/vnt2 登记为配置文件：升级覆盖安装时保留你改过的设置
+# （监听端口、防火墙开关等），不会被包内默认值冲掉。
+#
+# 包内新加的选项若在你的旧配置里不存在，脚本读取时按内置默认值处理，
+# 因此升级后不重新写一遍配置也能正常工作。
+# ---------------------------------------------------------------------------
+define Package/luci-app-vnt2-web/conffiles
+/etc/config/vnt2
+endef
 
 # ---------------------------------------------------------------------------
 # 覆盖 luci.mk 自动生成的安装后钩子（postinst）。
