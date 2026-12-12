@@ -34,7 +34,7 @@ PKG=luci-app-vnt2-web
 # 版本号以源码里的 Makefile 为准（单一真源）；读不到时用内置兜底值
 VER="$(sed -n 's/^PKG_VERSION:=//p' "$SRC/Makefile" 2>/dev/null | head -n1)"
 REL="$(sed -n 's/^PKG_RELEASE:=//p' "$SRC/Makefile" 2>/dev/null | head -n1)"
-[ -n "$VER" ] || VER=1.2.9
+[ -n "$VER" ] || VER=1.2.10
 [ -n "$REL" ] || REL=1
 
 # 依赖同样以 Makefile 的 LUCI_DEPENDS 为准（单一真源）：

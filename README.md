@@ -62,7 +62,7 @@ git push
 `make-src.sh` 打出的源码包，**包内顶层目录固定为 `luci-app-vnt2-web`，不带版本号**，版本只出现在压缩包文件名里。解压后可以直接当 SDK 的包用，也可以整份覆盖到 git 工作区（目录名不同也不会多出一层）：
 
 ```sh
-tar xzf luci-app-vnt2-web-1.2.9-src.tar.gz -C /path/to/工作区 --strip-components=1
+tar xzf luci-app-vnt2-web-1.2.10-src.tar.gz -C /path/to/工作区 --strip-components=1
 ```
 
 仓库里只留源码，`ipk/`、`*.ipk`、`*-src.tar.gz` 等打包产物由 `.gitignore` 忽略。
