@@ -39,6 +39,22 @@ LUCI_DEPENDS:=+luci-base +socat +unzip
 LUCI_PKGARCH:=all
 
 # ---------------------------------------------------------------------------
+# apk 包（OpenWrt 25.12 起）额外依赖 —— 只给 make-apk.sh 用，不影响 ipk
+#
+#   25.12 把 LuCI 后端换成了 ucode：luci-base 里只剩 ucode 版
+#   dispatcher/template，不再自带 lua 运行时。本插件是 lua 控制器 +
+#   htm 模板，另外还需要：
+#     luci-lua-runtime —— lua 版 dispatcher.lua / template.lua / sys.lua，
+#                         缺了它页面根本加载不出来
+#     luci-lib-nixio   —— 控制器和模板里 require "nixio.fs" 用到的绑定
+#   实测官方 x86-64 固件（25.12.6，136 个包）默认只有 luci-base，
+#   这两个都不在，所以必须显式声明，由 apk 装机时补齐。
+#   24.10 及更早的 opkg 固件自带 lua 版 LuCI，未必有这两个包名，
+#   所以不写进 LUCI_DEPENDS，避免影响 ipk 在旧固件上的安装。
+# ---------------------------------------------------------------------------
+APK_EXTRA_DEPENDS:=luci-lua-runtime luci-lib-nixio
+
+# ---------------------------------------------------------------------------
 # 把 /etc/config/vnt2 登记为配置文件：升级覆盖安装时保留你改过的设置
 # （监听端口、防火墙开关等），不会被包内默认值冲掉。
 #
