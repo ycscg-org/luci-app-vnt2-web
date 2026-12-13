@@ -51,7 +51,7 @@ cp -f "$SRC/Makefile" "$DST/Makefile"
 cp -f "$SRC/README.md" "$DST/README.md"
 
 # 仓库自带的打包脚本与忽略清单，有就一起放进去（没有也不报错）
-for f in .gitignore make-ipk.sh make-src.sh; do
+for f in .gitignore make-ipk.sh make-src.sh make-apk.sh; do
 	if [ -f "$SRC/$f" ]; then
 		cp -f "$SRC/$f" "$DST/$f"
 		case "$f" in
