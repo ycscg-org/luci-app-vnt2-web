@@ -1,12 +1,12 @@
 -- -*- coding: utf-8 -*-
 --
 -- luci-app-vnt2-web 控制器
---   /admin/services/vnt2            页面：状态 + 版本选择/上传 + 启停 + 后台入口 + 防火墙
---   /admin/services/vnt2/ctrl       启停 / 开机自启 动作
---   /admin/services/vnt2/upload     浏览器上传（单个程序文件，或上游整包 zip）
---   /admin/services/vnt2/switch     切换 vnt2_web | vnt2_web_mini
---   /admin/services/vnt2/token      重新生成网页后台的固定令牌
---   /admin/services/vnt2/fw         保存并应用 / 清除防火墙放行规则
+--   /admin/vpn/vnt2                 页面：状态 + 版本选择/上传 + 启停 + 后台入口 + 防火墙
+--   /admin/vpn/vnt2/ctrl            启停 / 开机自启 动作
+--   /admin/vpn/vnt2/upload          浏览器上传（单个程序文件，或上游整包 zip）
+--   /admin/vpn/vnt2/switch          切换 vnt2_web | vnt2_web_mini
+--   /admin/vpn/vnt2/token           重新生成网页后台的固定令牌
+--   /admin/vpn/vnt2/fw              保存并应用 / 清除防火墙放行规则
 --
 --   所有动作都用 call(...) 注册、由页面的原生表单 POST 触发；控制器处理完
 --   就 http.redirect 回本页并在顶部显示一句结果。这条提交路径在该固件上
@@ -56,16 +56,19 @@ end
 
 function index()
 	-- 菜单始终显示：这样才能在还没装程序文件时进入页面上传
-	entry({"admin", "services", "vnt2"}, template("vnt2"), _("VNT2 Client"), 60)
-	entry({"admin", "services", "vnt2", "ctrl"},     call("action_ctrl"))
-	entry({"admin", "services", "vnt2", "upload"},   call("action_upload"))
-	entry({"admin", "services", "vnt2", "switch"},   call("action_switch"))
-	entry({"admin", "services", "vnt2", "token"},    call("action_token"))
-	entry({"admin", "services", "vnt2", "fw"},       call("action_fw"))
+	-- 上级菜单是「VPN」：固件里已有 VPN 菜单时并入其中，没有则由这一行新建出来
+	entry({"admin", "vpn"}, firstchild(), _("VPN"), 60).dependent = false
+
+	entry({"admin", "vpn", "vnt2"}, template("vnt2"), _("VNT2 Client"), 60)
+	entry({"admin", "vpn", "vnt2", "ctrl"},   call("action_ctrl"))
+	entry({"admin", "vpn", "vnt2", "upload"}, call("action_upload"))
+	entry({"admin", "vpn", "vnt2", "switch"}, call("action_switch"))
+	entry({"admin", "vpn", "vnt2", "token"},  call("action_token"))
+	entry({"admin", "vpn", "vnt2", "fw"},     call("action_fw"))
 end
 
 local function back(msg)
-	http.redirect(disp.build_url("admin", "services", "vnt2") .. "?msg=" .. http.urlencode(msg or ""))
+	http.redirect(disp.build_url("admin", "vpn", "vnt2") .. "?msg=" .. http.urlencode(msg or ""))
 end
 
 -- 记录当前选中的程序，供 init 脚本启动时使用

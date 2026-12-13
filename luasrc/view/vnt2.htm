@@ -117,7 +117,7 @@ local msg = http.formvalue("msg") or ""
 local has_csrf = fs.access("/usr/lib/lua/luci/view/csrftoken.html")
 
 local function post_form(action)
-	return disp.build_url("admin", "services", "vnt2", action)
+	return disp.build_url("admin", "vpn", "vnt2", action)
 end
 
 -- 防火墙放行的开关与现状
