@@ -48,7 +48,7 @@ DEPS="$(sed -n 's/^LUCI_DEPENDS:=//p' "$SRC/Makefile" 2>/dev/null | head -n1 \
 # 时间戳用 @epoch 这种不含空格的写法：TAROPT 后面是 $TAROPT 展开（不加引号），
 # 写成 "2026-01-01 00:00:00" 会被 shell 按空格拆成两段，tar 会把 00:00:00
 # 当成一个待打包的文件名而报 "Cannot stat"。
-TAROPT="--format=gnu --numeric-owner --sort=name --mtime=@1767225600"
+TAROPT="--format=gnu --numeric-owner --owner=0 --group=0 --sort=name --mtime=@1767225600"
 
 mkdir -p "$OUTDIR"
 # 输出目录绝对化：打包那步在子 shell 里 cd 进 WORK 后才重定向，
@@ -93,7 +93,7 @@ chmod 755 "$DATA/etc/init.d/vnt2" \
 isize="$(du -sk "$DATA" | awk '{print $1}')"
 
 # 打成 data.tar.gz（顶层用 ./ 结构）
-( cd "$DATA" && tar $TAROPT -cf - ./etc ./usr | gzip -n - > "$WORK/data.tar.gz" )
+( cd "$DATA" && tar $TAROPT -cf - . | gzip -n - > "$WORK/data.tar.gz" )
 
 # ---------------------------------------------------------------------------
 # control：控制信息
@@ -139,7 +139,7 @@ exit 0
 EOF
 chmod 755 "$CTRL/postinst"
 
-( cd "$CTRL" && tar $TAROPT -cf - ./control ./conffiles ./postinst | gzip -n - > "$WORK/control.tar.gz" )
+( cd "$CTRL" && tar $TAROPT -cf - . | gzip -n - > "$WORK/control.tar.gz" )
 
 # ---------------------------------------------------------------------------
 # 收尾：debian-binary + 两个 tar.gz，再整体 gzip 成 ipk
